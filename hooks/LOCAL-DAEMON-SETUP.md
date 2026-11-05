@@ -56,21 +56,54 @@ Skipping the per-machine half leaves the diary-write collision in place.
 ## macOS / Linux
 
 1. Quit Claude Code / the Claude app.
-2. Pull the fix:
+2. Set two paths for this machine. Every later step uses them, so run the
+   steps in the same terminal window.
+
+   - `REPO` is the checkout your Claude Code hooks run from. It may not be
+     `~/mempalace`. To find it, look for `mempal_save_hook.sh` in the hook
+     commands in `~/.claude/settings.json`.
+   - `PY` is the Python that has MemPalace installed. To find it, read the
+     first line of the `mempalace` command: `head -1 "$(command -v mempalace)"`.
 
    ```bash
-   cd ~/mempalace && git pull --ff-only origin main
+   grep -o '/[^" ]*/hooks/mempal_save_hook.sh' ~/.claude/settings.json
+   head -1 "$(command -v mempalace)"
    ```
 
-3. Turn on hook daemon routing:
+   Then set both. For example, a standard install:
+
+   ```bash
+   REPO=~/mempalace
+   PY=~/mempalace/.venv/bin/python
+   ```
+
+   And a Mac where MemPalace lives in its own virtual environment:
+
+   ```bash
+   REPO=~/MacDev/companies/legg-ai-ops/mempalace
+   PY=~/.mempalace-venv/bin/python3
+   ```
+
+3. Pull the fix. If more than one checkout exists, pull each one.
+
+   ```bash
+   cd "$REPO" && git pull --ff-only origin main
+   ```
+
+   The fix only changes the two hook scripts, so the installed package does
+   not need reinstalling. Confirm that it accepts the flag:
+   `"$PY" -m mempalace mine --help | grep -- --daemon`.
+
+4. Turn on hook daemon routing:
 
    ```bash
    cp ~/.mempalace/config.json ~/.mempalace/config.json.pre-hooks-daemon
-   ~/mempalace/.venv/bin/python -c "import json,sys;p=sys.argv[1];d=json.load(open(p));d.setdefault('hooks',{})['daemon']=True;json.dump(d,open(p,'w'),indent=2)" ~/.mempalace/config.json
+   "$PY" -c "import json,sys;p=sys.argv[1];d=json.load(open(p));d.setdefault('hooks',{})['daemon']=True;json.dump(d,open(p,'w'),indent=2)" ~/.mempalace/config.json
    ```
 
-4. **macOS:** keep the daemon running from login with a LaunchAgent. It runs at
+5. **macOS:** keep the daemon running from login with a LaunchAgent. It runs at
    login, then every 30 minutes; the start is a no-op if the daemon is running.
+   The heredoc writes the absolute path from `PY` into the plist.
 
    ```bash
    cat > ~/Library/LaunchAgents/com.mempalace.daemon.plist <<EOF
@@ -79,32 +112,44 @@ Skipping the per-machine half leaves the diary-write collision in place.
    <plist version="1.0"><dict>
      <key>Label</key><string>com.mempalace.daemon</string>
      <key>ProgramArguments</key><array>
-       <string>$HOME/mempalace/.venv/bin/python</string>
+       <string>$PY</string>
        <string>-m</string><string>mempalace</string><string>daemon</string><string>start</string>
      </array>
      <key>RunAtLoad</key><true/>
      <key>StartInterval</key><integer>1800</integer>
    </dict></plist>
    EOF
+   plutil -lint ~/Library/LaunchAgents/com.mempalace.daemon.plist
+   launchctl unload ~/Library/LaunchAgents/com.mempalace.daemon.plist 2>/dev/null
    launchctl load ~/Library/LaunchAgents/com.mempalace.daemon.plist
+   launchctl list | grep com.mempalace.daemon
    ```
 
-   **Linux:** run the same `python -m mempalace daemon start` from your
+   The last line should print a `com.mempalace.daemon` row. Unloading first
+   lets you rerun this step safely.
+
+   **Linux:** run the same `"$PY" -m mempalace daemon start` from your
    session's autostart, or from a systemd user timer.
 
 ## Verify (any OS)
 
-```bash
-python -m mempalace daemon status     # "MemPalace daemon is running"
-python -m mempalace repair-status     # drawers/closets divergence: 0
-```
-
-Run these with the venv's Python. After the next hook save, the daemon's job
-list should show a `mine` job:
+On Windows, use the venv's `python.exe` in place of `"$PY"`.
 
 ```bash
-python -m mempalace daemon jobs
+"$PY" -m mempalace daemon status     # "MemPalace daemon is running"
+"$PY" -m mempalace repair-status     # drawers/closets divergence: 0
 ```
+
+After the next hook save, the daemon's job list should show a `mine` job:
+
+```bash
+"$PY" -m mempalace daemon jobs
+```
+
+A job that failed with `LockHeldByOtherProcess` means a direct `mine` from a
+session opened before the fix still held the palace. The lock refused the
+second writer, which is the protection working. Once that session closes, new
+saves go through.
 
 `~/.mempalace/hook_state/hook.log` should also show "Submitted daemon job …"
 or "Transcript ingest submitted to daemon" instead of a raw `MemPalace Mine` block.
