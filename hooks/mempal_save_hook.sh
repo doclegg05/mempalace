@@ -264,16 +264,23 @@ if [ "$SINCE_LAST" -ge "$SAVE_INTERVAL" ] && [ "$EXCHANGE_COUNT" -gt 0 ]; then
     #      (code, notes, docs)
     # MEMPAL_DIR is *additive*, not an override: a user with MEMPAL_DIR
     # pointed at their project still gets the active conversation mined.
+    #
+    # LOCAL FIX (2026-11-05): mines go through the single-writer daemon
+    # (--daemon --background). A direct `mempalace mine` opens a second Chroma
+    # client beside the MCP/daemon writer; that multi-process write is what
+    # corrupted the HNSW index on 2026-10-28. `--daemon` auto-starts the daemon
+    # if it is down and never falls back to a direct write. Do NOT drop the
+    # flags without re-deciding.
     if is_valid_transcript_path "$TRANSCRIPT_PATH" && [ -f "$TRANSCRIPT_PATH" ]; then
         "$MEMPAL_PYTHON_BIN" -m mempalace mine "$(dirname "$TRANSCRIPT_PATH")" --mode convos \
-            >> "$STATE_DIR/hook.log" 2>&1 &
+            --daemon --background >> "$STATE_DIR/hook.log" 2>&1 &
     elif [ -n "$TRANSCRIPT_PATH" ]; then
         echo "[$(date '+%H:%M:%S')] Skipping invalid transcript path: $TRANSCRIPT_PATH" \
             >> "$STATE_DIR/hook.log"
     fi
     if [ -n "$MEMPAL_DIR" ] && [ -d "$MEMPAL_DIR" ]; then
         "$MEMPAL_PYTHON_BIN" -m mempalace mine "$MEMPAL_DIR" --mode projects \
-            >> "$STATE_DIR/hook.log" 2>&1 &
+            --daemon --background >> "$STATE_DIR/hook.log" 2>&1 &
     fi
 
     # MEMPAL_VERBOSE toggle:
